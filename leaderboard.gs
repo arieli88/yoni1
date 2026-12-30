@@ -1,0 +1,52 @@
+/**
+ * Competition table for the ninja game. Paste into a Google Sheet: Extensions > Apps Script,
+ * then Deploy > New deployment > Web app, "Execute as: Me", "Who has access: Anyone".
+ * To remove a player, delete the row in the sheet.
+ * @OnlyCurrentDoc
+ */
+const MAX_SCORE = 50000; // far above a perfect run
+
+function doGet() {
+  return reply(top10());
+}
+
+// shortcut: scores come from the player's browser and can be faked, move to a real server if there are prizes
+function doPost(e) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const r = JSON.parse(e.postData.contents);
+    // A leading = + - @ would turn the name into a spreadsheet formula.
+    const name = String(r.name || '').replace(/[\u0000-\u001f\u200e\u200f\u202a-\u202e]/g, '').replace(/^[\s=+\-@']+/, '').trim().slice(0, 16);
+    const score = Number(r.score), time = Number(r.time);
+    if (!name || !Number.isInteger(score) || score <= 0 || score > MAX_SCORE || !(time > 0 && time < 36000)) return reply({ error: 'bad score' });
+    const sheet = SpreadsheetApp.getActive().getSheets()[0];
+    if (!sheet.getLastRow()) {
+      sheet.appendRow(['תאריך', 'שם', 'ניקוד', 'זמן בשניות']);
+      sheet.getRange('B:B').setNumberFormat('@'); // or a name like 1/2 becomes a date
+    }
+    sheet.appendRow([new Date(), name, score, time]);
+    SpreadsheetApp.flush();
+    return reply(top10());
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Best run of each player, highest score first, faster time wins a tie.
+function top10() {
+  const best = {};
+  SpreadsheetApp.getActive().getSheets()[0].getDataRange().getValues().slice(1).forEach(([, name, score, time]) => {
+    const row = { name: String(name), score: Number(score), time: Number(time) }, old = best['_' + row.name];
+    if (row.name && row.score && (!old || order(row, old) < 0)) best['_' + row.name] = row;
+  });
+  return Object.values(best).sort(order).slice(0, 10);
+}
+
+function order(a, b) {
+  return b.score - a.score || a.time - b.time;
+}
+
+function reply(data) {
+  return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);
+}

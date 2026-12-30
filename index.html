@@ -69,6 +69,7 @@ input{width:100%;height:48px;padding:0 14px;border:3px solid var(--ink);border-r
 #tips{display:none;margin:14px 0 0;font-size:15px}
 body.touch #keys{display:none}body.touch #tips{display:block}
 #modal{background:#2b1a2f99}
+#boardCap{margin:0 0 4px;font-weight:700;text-align:start}
 #board{list-style:none;margin:0 0 6px;padding:0;max-height:34vh;overflow:auto;text-align:start;font-size:15px;touch-action:pan-y}
 #board li{display:flex;justify-content:space-between;gap:10px;padding:6px 2px;border-bottom:2px solid #2b1a2f22;font-variant-numeric:tabular-nums}
 #stageCard{position:fixed;inset:0;z-index:10;display:grid;place-content:center;text-align:center;background:var(--ink);color:#fff;font-size:20px;font-weight:700;opacity:0;pointer-events:none;transition:opacity .35s}
@@ -119,6 +120,7 @@ body.touch #keys{display:none}body.touch #tips{display:block}
   <form class="box" id="startForm">
     <label for="playerName">שם הנינג׳ה</label>
     <input id="playerName" maxlength="16" placeholder="נינג׳ה" autocomplete="off">
+    <p id="boardNote" hidden>השם והניקוד יופיעו בטבלת התחרות שכולם רואים. עדיף לכתוב כינוי.</p>
     <button class="go" id="btnStart" disabled>טוען את המשחק…</button>
     <dl id="keys">
       <dt>תנועה וטיפוס</dt><dd>חצים או WASD, ובטלפון ג׳ויסטיק</dd>
@@ -132,7 +134,7 @@ body.touch #keys{display:none}body.touch #tips{display:block}
 
 <div class="screen" id="modal" hidden>
   <div class="box" role="dialog" aria-modal="true" aria-labelledby="mTitle">
-    <h2 id="mTitle"></h2><p id="mText"></p><ol id="board"></ol>
+    <h2 id="mTitle"></h2><p id="mText"></p><p id="boardCap" role="status"></p><ol id="board"></ol>
     <button class="go" id="mGo" type="button"></button>
     <button class="go alt" id="mRestart" type="button">התחלה מחדש משלב 1</button>
   </div>
@@ -150,6 +152,8 @@ const { RoundedBoxGeometry } = await import('three/addons/geometries/RoundedBoxG
 const K = makeModels(THREE, mergeGeometries, RoundedBoxGeometry);
 
 const { W: WORLD_W, FLOOR_H, FLOORS, JUMP_V, GRAVITY, SPEED } = TOWER;
+// Address of the Apps Script web app that keeps the shared table (leaderboard.gs). Empty: scores stay on this device.
+const BOARD_URL = '';
 const CLIMB = 240, SHOT_V = 630, SHOT_DMG = 24, VANISH = 2, VANISH_CD = 8, BOARD_KEY = 'chips_ketchup_v10_top10';
 // Characters move just in front of the platform edge, so ladders and blocks never cover them.
 const LANE = 46;
@@ -414,31 +418,48 @@ function enterStage(i, retry) {
   clearTimeout(enterStage.t);
   enterStage.t = setTimeout(() => { buildStage(i); renderer.compile(scene, cam); enterStage.t = setTimeout(() => { $('stageCard').classList.remove('on'); S.mode = 'play'; S.cryIn = !retry && (i === 0 || i === 2) ? 0.7 : Infinity; }, 900); }, 380);
 }
-function modal(title, text, go, onGo, board, restart) {
+function modal(title, text, go, onGo, board, restart, row) {
   $('mTitle').textContent = title; $('mText').textContent = text; $('mGo').textContent = go;
   $('mGo').onclick = () => { show('modal', false); onGo(); };
-  show('mRestart', !!restart); show('board', board); if (board) fillBoard();
+  show('mRestart', !!restart); show('board', board); show('boardCap', board); if (board) fillBoard(row);
   show('modal', true); $('mGo').focus();
 }
 const loadBoard = () => { try { const a = JSON.parse(localStorage.getItem(BOARD_KEY)); return Array.isArray(a) ? a : []; } catch { return []; } };
 function saveScore() {
-  const list = [...loadBoard(), { name: S.name, score: Math.floor(S.score), time: +S.time.toFixed(1) }].sort((a, b) => b.score - a.score || a.time - b.time).slice(0, 10);
+  const row = { name: S.name, score: Math.floor(S.score), time: +S.time.toFixed(1) };
+  const list = [...loadBoard(), row].sort((a, b) => b.score - a.score || a.time - b.time).slice(0, 10);
   try { localStorage.setItem(BOARD_KEY, JSON.stringify(list)); } catch { /* private mode */ }
+  return row;
 }
-function fillBoard() {
-  const list = loadBoard();
+show('boardNote', !!BOARD_URL);
+function drawBoard(caption, list) {
+  $('boardCap').textContent = caption;
   $('board').replaceChildren(...(list.length ? list : [null]).map((r, i) => { const li = document.createElement('li'), a = document.createElement('span'), b = document.createElement('span'); a.textContent = r ? `${i + 1}. ${r.name}` : 'עדיין אין שיאים'; b.textContent = r ? `${r.score} נק׳, ${r.time} שנ׳` : ''; li.append(a, b); return li; }));
+}
+// Shows this device's scores at once, then the shared table. With a row it also sends that score.
+async function fillBoard(row) {
+  const mine = 'השיאים במכשיר הזה', turn = fillBoard.turn = (fillBoard.turn || 0) + 1;
+  drawBoard(BOARD_URL ? 'טוען את טבלת התחרות…' : mine, loadBoard());
+  if (!BOARD_URL) return;
+  let caption = 'טבלת התחרות', list;
+  try {
+    // A plain string body keeps this a simple request: Apps Script cannot answer a CORS preflight.
+    const res = await fetch(BOARD_URL, { signal: AbortSignal.timeout(15000), ...(row && { method: 'POST', body: JSON.stringify(row) }) });
+    list = await res.json();
+    if (!Array.isArray(list)) throw new Error(list.error);
+  } catch { caption = `אין חיבור לטבלת התחרות. ${mine}`; list = loadBoard(); }
+  if (turn === fillBoard.turn) drawBoard(caption, list);
 }
 function pause() {
   if (S.mode !== 'play') return;
   S.mode = 'pause'; releaseAll();
-  modal('המשחק מושהה', 'ממשיכים מאותו מקום. אלה השיאים במכשיר הזה:', 'המשך', () => { S.mode = 'play'; }, true, true);
+  modal('המשחק מושהה', 'ממשיכים מאותו מקום.', 'המשך', () => { S.mode = 'play'; }, true, true);
 }
 function end(win) {
-  S.mode = 'over'; releaseAll(); saveScore();
+  S.mode = 'over'; releaseAll(); const row = saveScore();
   const sum = `ניקוד ${S.score}, זמן ${S.time.toFixed(1)} שניות.`;
-  if (win) { sfx.win(); modal('ניצחון!', `כל הכבוד ${S.name}, סיימת את כל 4 השלבים. ${sum}`, 'לשחק שוב', startGame, true); }
-  else modal('הנינג׳ה נפל', `מנסים שוב את שלב ${S.stage + 1}. ${sum}`, 'לנסות שוב', () => { S.score = S.startScore; enterStage(S.stage, true); }, true, true);
+  if (win) { sfx.win(); modal('ניצחון!', `כל הכבוד ${S.name}, סיימת את כל 4 השלבים. ${sum}`, 'לשחק שוב', startGame, true, false, row); }
+  else modal('הנינג׳ה נפל', `מנסים שוב את שלב ${S.stage + 1}. ${sum}`, 'לנסות שוב', () => { S.score = S.startScore; enterStage(S.stage, true); }, true, true, S.score > 0 && row);
 }
 
 // ---------- player ----------
