@@ -2,9 +2,10 @@
 const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
 function load() {
   const rows = [];
-  const sheet = { getLastRow: () => rows.length, appendRow: (r) => rows.push(r), getRange: () => ({ setNumberFormat() {} }), getDataRange: () => ({ getValues: () => (rows.length ? rows : [['']]) }) };
+  const sheet = { appendRow: (r) => rows.push(r), getRange: () => ({ setNumberFormat() {} }), getDataRange: () => ({ getValues: () => rows }) };
+  let made = false;
   const ctx = vm.createContext({
-    SpreadsheetApp: { getActive: () => ({ getSheets: () => [sheet] }), flush() {} },
+    SpreadsheetApp: { getActive: () => ({ getSheetByName: () => (made ? sheet : null), insertSheet: () => { made = true; return sheet; } }), flush() {} },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (s) => ({ setMimeType: () => s }) },
   });

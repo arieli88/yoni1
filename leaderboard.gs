@@ -20,12 +20,7 @@ function doPost(e) {
     const name = String(r.name || '').replace(/[\u0000-\u001f\u200e\u200f\u202a-\u202e]/g, '').replace(/^[\s=+\-@']+/, '').trim().slice(0, 16);
     const score = Number(r.score), time = Number(r.time);
     if (!name || !Number.isInteger(score) || score <= 0 || score > MAX_SCORE || !(time > 0 && time < 36000)) return reply({ error: 'bad score' });
-    const sheet = SpreadsheetApp.getActive().getSheets()[0];
-    if (!sheet.getLastRow()) {
-      sheet.appendRow(['תאריך', 'שם', 'ניקוד', 'זמן בשניות']);
-      sheet.getRange('B:B').setNumberFormat('@'); // or a name like 1/2 becomes a date
-    }
-    sheet.appendRow([new Date(), name, score, time]);
+    scores().appendRow([new Date(), name, score, time]);
     SpreadsheetApp.flush();
     return reply(top10());
   } finally {
@@ -33,10 +28,22 @@ function doPost(e) {
   }
 }
 
+// The scores get their own tab, so the rest of the spreadsheet stays untouched.
+function scores() {
+  const file = SpreadsheetApp.getActive();
+  let sheet = file.getSheetByName('ניקוד');
+  if (!sheet) {
+    sheet = file.insertSheet('ניקוד');
+    sheet.appendRow(['תאריך', 'שם', 'ניקוד', 'זמן בשניות']);
+    sheet.getRange('B:B').setNumberFormat('@'); // or a name like 1/2 becomes a date
+  }
+  return sheet;
+}
+
 // Best run of each player, highest score first, faster time wins a tie.
 function top10() {
   const best = {};
-  SpreadsheetApp.getActive().getSheets()[0].getDataRange().getValues().slice(1).forEach(([, name, score, time]) => {
+  scores().getDataRange().getValues().slice(1).forEach(([, name, score, time]) => {
     const row = { name: String(name), score: Number(score), time: Number(time) }, old = best['_' + row.name];
     if (row.name && row.score && (!old || order(row, old) < 0)) best['_' + row.name] = row;
   });
