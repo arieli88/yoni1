@@ -13,7 +13,7 @@ function load() {
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'leaderboard.gs'), 'utf8'), ctx);
   const send = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }));
-  const post = (row) => { const data = JSON.stringify(row); return send({ data, sig: sign(data) }); };
+  const post = (row) => { const data = JSON.stringify(row && { id: 'device-aaaaaaaaaa', ...row }); return send({ data, sig: sign(data) }); };
   return { rows, ctx, send, post, get: () => post(null) };
 }
 module.exports = load;
@@ -30,8 +30,11 @@ if (require.main === module) {
   assert.strictEqual(b.get()[1].score, 500, 'keeps the best score');
   b.post({ name: '=1+1', score: 10, time: 5 });
   assert.strictEqual(b.rows.at(-1)[1], '1+1', 'no formulas');
+  const same = b.post({ name: 'יוני', score: 450, time: 9, id: 'device-bbbbbbbbbb' });
+  assert.deepStrictEqual(same.filter((r) => r.name === 'יוני').map((r) => r.score), [500, 450], 'same nickname on two devices is two players');
+  assert.ok(!JSON.stringify(same).includes('device-'), 'device ids stay in the sheet');
   const n = b.rows.length;
-  for (const bad of [{ name: 'x', score: 1e9, time: 5 }, { name: 'x', score: 1.5, time: 5 }, { name: 'x', score: 5 }, { name: ' ', score: 5, time: 5 }, { name: 'x', score: 'a', time: 5 }]) assert.ok(b.post(bad).error);
+  for (const bad of [{ name: 'x', score: 1e9, time: 5 }, { name: 'x', score: 1.5, time: 5 }, { name: 'x', score: 5 }, { name: ' ', score: 5, time: 5 }, { name: 'x', score: 5, time: 5, id: '=1' }, { name: 'x', score: 'a', time: 5 }]) assert.ok(b.post(bad).error);
   assert.strictEqual(b.rows.length, n, 'bad scores are not stored');
   for (let i = 0; i < 15; i++) b.post({ name: 'p' + i, score: 1000 + i, time: 9 });
   assert.strictEqual(b.get().length, 10);
