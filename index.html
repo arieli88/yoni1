@@ -152,8 +152,14 @@ const { RoundedBoxGeometry } = await import('three/addons/geometries/RoundedBoxG
 const K = makeModels(THREE, mergeGeometries, RoundedBoxGeometry);
 
 const { W: WORLD_W, FLOOR_H, FLOORS, JUMP_V, GRAVITY, SPEED } = TOWER;
-// Address of the Apps Script web app that keeps the shared table (leaderboard.gs). Empty: scores stay on this device.
-const BOARD_URL = 'https://script.google.com/macros/s/AKfycbyS9FdzKDZqbLWvOk6Akw0iq-A5exEFGSkyxqeUM3t3lcc-nuUtjiQbWmg9WKEv2qi_Ug/exec';
+// Leaderboard address and signing key, scrambled so they do not show up in the text or in a search. This is not encryption:
+// whoever debugs the game can still find them. Made by scramble-board.js, empty: scores stay on this device.
+const BOARD = 'PwLhxKDIPh88Df/Fu54nTygJ4simzGJPUnEQ/diolmsYJVrV+LSIc005PuriotBFEXEHwOCPgGh1dBsS9o6rpyJXISzYx6i6QGEGA9H6oLBOaD1J0OC5japNRz4j+ICtmSF5PV7907qGXXphHKXMsIJlBRYRtZbxmr0pTmkbqc6dgiR4NwrZ+qaAZ1kRLtPijKE2';
+const [BOARD_URL, SIGN_KEY] = BOARD ? new TextDecoder().decode(Uint8Array.from(atob(BOARD), (c, i) => c.charCodeAt(0) ^ (i * 31 + 87) & 255)).split(' ') : [];
+async function sign(text) {
+  const enc = new TextEncoder(), key = await crypto.subtle.importKey('raw', enc.encode(SIGN_KEY), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(text)))));
+}
 const CLIMB = 240, SHOT_V = 630, SHOT_DMG = 24, VANISH = 2, VANISH_CD = 8, BOARD_KEY = 'chips_ketchup_v10_top10';
 // Characters move just in front of the platform edge, so ladders and blocks never cover them.
 const LANE = 46;
@@ -444,7 +450,8 @@ async function fillBoard(row) {
   let caption = 'טבלת התחרות', list;
   try {
     // A plain string body keeps this a simple request: Apps Script cannot answer a CORS preflight.
-    const res = await fetch(BOARD_URL, { signal: AbortSignal.timeout(15000), ...(row && { method: 'POST', body: JSON.stringify(row) }) });
+    const data = JSON.stringify(row || null), body = JSON.stringify({ data, sig: await sign(data) });
+    const res = await fetch(BOARD_URL, { method: 'POST', body, signal: AbortSignal.timeout(15000) });
     list = await res.json();
     if (!Array.isArray(list)) throw new Error(list.error);
   } catch { caption = `אין חיבור לטבלת התחרות. ${mine}`; list = loadBoard(); }

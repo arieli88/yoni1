@@ -9,8 +9,8 @@
 ## טבלת תחרות (Google Sheets)
 
 1. פותחים גיליון חדש, ואז תוספים > Apps Script.
-2. מוחקים את מה שיש שם, מדביקים את `leaderboard.gs` ושומרים.
+2. מוחקים את מה שיש שם, מדביקים את `leaderboard.gs`, מחליפים את `CHANGE-ME` בטקסט אקראי ושומרים.
 3. Deploy > New deployment > Web app. ב־Execute as בוחרים Me, וב־Who has access בוחרים Anyone.
-4. מעתיקים את הכתובת שמסתיימת ב־`/exec` לתוך `BOARD_URL` בקובץ `index.html`.
+4. מריצים `node scramble-board.js <הכתובת שמסתיימת ב־exec> <הטקסט האקראי>`, ומעתיקים את הפלט לתוך `BOARD` בקובץ `index.html`.
 
-כל עוד `BOARD_URL` ריק, השיאים נשמרים רק במכשיר. מחיקת שורה בגיליון מוחקת אותה מהטבלה. בדיקה: `node check-leaderboard.js`.
+כל עוד `BOARD` ריק, השיאים נשמרים רק במכשיר. מחיקת שורה בגיליון מוחקת אותה מהטבלה. בדיקה: `node check-leaderboard.js`.

@@ -1,21 +1,28 @@
 /**
  * Competition table for the ninja game. Paste into a Google Sheet: Extensions > Apps Script,
  * then Deploy > New deployment > Web app, "Execute as: Me", "Who has access: Anyone".
+ * Before deploying, set KEY to a random text and put the same one in the game (see README).
  * To remove a player, delete the row in the sheet.
  * @OnlyCurrentDoc
  */
 const MAX_SCORE = 50000; // far above a perfect run
 
-function doGet() {
-  return reply(top10());
+const KEY = 'CHANGE-ME'; // the real one is only in the deployed copy
+
+function sign(text) {
+  return Utilities.base64Encode(Utilities.computeHmacSha256Signature(text, KEY, Utilities.Charset.UTF_8));
 }
 
-// shortcut: scores come from the player's browser and can be faked, move to a real server if there are prizes
+// There is no doGet, so opening the address in a browser shows nothing.
+// shortcut: the game itself carries the key, so a determined player can still fake a score, move to a real server if there are prizes
 function doPost(e) {
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
-    const r = JSON.parse(e.postData.contents);
+    const { data, sig } = JSON.parse(e.postData.contents);
+    if (sig !== sign(String(data))) return reply({ error: 'denied' });
+    const r = JSON.parse(data);
+    if (!r) return reply(top10()); // only reading
     // A leading = + - @ would turn the name into a spreadsheet formula.
     const name = String(r.name || '').replace(/[\u0000-\u001f\u200e\u200f\u202a-\u202e]/g, '').replace(/^[\s=+\-@']+/, '').trim().slice(0, 16);
     const score = Number(r.score), time = Number(r.time);

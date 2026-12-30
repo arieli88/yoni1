@@ -1,5 +1,6 @@
 // Runs leaderboard.gs against a fake sheet: node check-leaderboard.js
-const assert = require('assert'), fs = require('fs'), path = require('path'), vm = require('vm');
+const assert = require('assert'), crypto = require('crypto'), fs = require('fs'), path = require('path'), vm = require('vm');
+const sign = (text, key = 'CHANGE-ME') => crypto.createHmac('sha256', key).update(text, 'utf8').digest('base64');
 function load() {
   const rows = [];
   const sheet = { appendRow: (r) => rows.push(r), getRange: () => ({ setNumberFormat() {} }), getDataRange: () => ({ getValues: () => rows }) };
@@ -7,15 +8,22 @@ function load() {
   const ctx = vm.createContext({
     SpreadsheetApp: { getActive: () => ({ getSheetByName: () => (made ? sheet : null), insertSheet: () => { made = true; return sheet; } }), flush() {} },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
+    Utilities: { Charset: {}, computeHmacSha256Signature: (t, k) => crypto.createHmac('sha256', k).update(t, 'utf8').digest(), base64Encode: (b) => b.toString('base64') },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (s) => ({ setMimeType: () => s }) },
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'leaderboard.gs'), 'utf8'), ctx);
-  return { rows, get: () => JSON.parse(ctx.doGet()), post: (r) => JSON.parse(ctx.doPost({ postData: { contents: typeof r === 'string' ? r : JSON.stringify(r) } })) };
+  const send = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }));
+  const post = (row) => { const data = JSON.stringify(row); return send({ data, sig: sign(data) }); };
+  return { rows, ctx, send, post, get: () => post(null) };
 }
 module.exports = load;
 if (require.main === module) {
   const b = load();
   assert.deepStrictEqual(b.get(), []);
+  assert.strictEqual(b.ctx.doGet, undefined, 'nothing to browse');
+  const fake = JSON.stringify({ name: 'x', score: 5, time: 5 });
+  for (const body of [{ data: fake }, { data: fake, sig: sign(fake, 'guess') }, { data: fake, sig: sign('null') }, { data: 'null' }, { name: 'x', score: 5, time: 5 }]) assert.strictEqual(b.send(body).error, 'denied');
+  assert.strictEqual(b.rows.length, 1, 'only the header');
   b.post({ name: 'יוני', score: 500, time: 60 });
   b.post({ name: 'יוני', score: 300, time: 20 });
   assert.deepStrictEqual(b.post({ name: 'דנה', score: 500, time: 50 }).map((r) => r.name), ['דנה', 'יוני'], 'one row per player, faster time wins a tie');
